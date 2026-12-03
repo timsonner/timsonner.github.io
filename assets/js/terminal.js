@@ -808,9 +808,6 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   const rssFeeds = {
-    "netsec": { url: "https://www.reddit.com/r/netsec/.rss", desc: "/r/netsec" },
-    "sysadmin": { url: "https://www.reddit.com/r/sysadmin/.rss", desc: "/r/sysadmin" },
-    "cybersecurity": { url: "https://www.reddit.com/r/cybersecurity/.rss", desc: "/r/cybersecurity" },
     "security-se": { url: "https://security.stackexchange.com/feeds/week", desc: "IT Security Stack Exchange" },
     "cis": { url: "https://www.cisecurity.org/feed/advisories", desc: "CIS Advisories" },
     "securitymagazine": { url: "https://www.securitymagazine.com/rss/15", desc: "Security Magazine" },

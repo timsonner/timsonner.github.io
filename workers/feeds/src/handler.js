@@ -23,7 +23,7 @@ export const ALLOWED_ORIGINS = [
 
 const ALLOWED = new Set(ALLOWED_ORIGINS);
 const CACHE_PREFIX = "https://timsonner-feeds.timsonner.workers.dev/__cache/source/";
-export const PROXY_KEYS = new Set(["bleeping", "nixcraft", "netsec"]);
+export const PROXY_KEYS = new Set(["bleeping", "nixcraft"]);
 
 export function createHandler(deps = {}) {
   const feeds = deps.feeds || FEEDS;

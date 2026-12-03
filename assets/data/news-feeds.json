@@ -283,12 +283,6 @@
       "category": "Linux/Tech"
     },
     {
-      "key": "cybersecurity",
-      "name": "/r/cybersecurity",
-      "url": "https://www.reddit.com/r/cybersecurity/.rss",
-      "category": "Community"
-    },
-    {
       "key": "hn-best",
       "name": "Hacker News Best",
       "url": "https://hnrss.org/best",
@@ -301,21 +295,9 @@
       "category": "Community"
     },
     {
-      "key": "netsec",
-      "name": "/r/netsec",
-      "url": "https://www.reddit.com/r/netsec/.rss",
-      "category": "Community"
-    },
-    {
       "key": "security-se",
       "name": "IT Security Stack Exchange",
       "url": "https://security.stackexchange.com/feeds/week",
-      "category": "Community"
-    },
-    {
-      "key": "sysadmin",
-      "name": "/r/sysadmin",
-      "url": "https://www.reddit.com/r/sysadmin/.rss",
       "category": "Community"
     }
   ]
