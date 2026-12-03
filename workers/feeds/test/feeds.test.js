@@ -14,7 +14,7 @@ import {
 import { createItemScanner, parseFeed } from "../src/parse.js";
 
 const TERMINAL_KEYS = [
-  "netsec", "sysadmin", "cybersecurity", "security-se", "cis", "securitymagazine",
+  "security-se", "cis", "securitymagazine",
   "darkreading", "schneier", "trailofbits", "malwaretech", "projectzero", "krebs",
   "bleeping", "wired", "ars", "theregister", "cisa", "thehackernews", "sans",
   "unit42", "troyhunt", "securityweek", "helpnetsec", "msrc", "daemon",
@@ -65,12 +65,6 @@ const PROXY_FEEDS = [
     category: "Linux/Tech"
   },
   {
-    key: "netsec",
-    name: "/r/netsec",
-    url: "https://www.reddit.com/r/netsec/.rss",
-    category: "Community"
-  },
-  {
     key: "krebs",
     name: "Krebs on Security",
     url: "https://krebsonsecurity.com/feed/",
@@ -110,13 +104,13 @@ test("catalog is the terminal list plus workflow feeds, with CrowdStrike gone", 
   }
   assert.equal(keys.size, FEEDS.length);
   assert.equal(new Set(FEEDS.map((feed) => feed.url)).size, FEEDS.length);
-  assert.equal(FEEDS.length, 53);
+  assert.equal(FEEDS.length, 50);
   assert.equal(FEEDS.find((feed) => feed.key === "projectzero").url, "https://projectzero.google/feed.xml");
   assert.equal(FEEDS.find((feed) => feed.key === "phoronix").category, "Linux/Tech");
   assert.equal(FEEDS.find((feed) => feed.key === "cisa").category, "Advisories");
   assert.equal(FEEDS.find((feed) => feed.key === "krebs").category, "Security");
-  assert.equal(FEEDS.find((feed) => feed.key === "netsec").category, "Community");
   assert.equal(FEEDS.some((feed) => /crowdstrike/i.test(feed.key + feed.url + feed.name)), false);
+  assert.equal(FEEDS.some((feed) => /reddit\.com/i.test(feed.url)), false);
   for (const feed of FEEDS) assert.equal(feedAllowed(feed.key, feed.url), true);
 
   const blockedHost = ["crowd", "strike.com"].join("");
@@ -463,7 +457,7 @@ test("a request fetches only the named sources and stops after per items", async
   assert.equal(calls.length, 1);
 });
 
-test("optional fetch proxy targets three keys when both secrets are set", async () => {
+test("optional fetch proxy targets two keys when both secrets are set", async () => {
   const { calls, fetchImpl } = captureFetch();
   const handle = handlerFor(
     PROXY_FEEDS,
@@ -471,7 +465,7 @@ test("optional fetch proxy targets three keys when both secrets are set", async 
     () => Date.parse("2026-11-13T18:00:00Z"),
     PROXY_ENV
   );
-  for (const key of ["bleeping", "nixcraft", "netsec"]) {
+  for (const key of ["bleeping", "nixcraft"]) {
     calls.length = 0;
     const response = await handle(new Request(
       "https://timsonner-feeds.timsonner.workers.dev/items?sources=" + key
