@@ -19,6 +19,12 @@
       "category": "Security"
     },
     {
+      "key": "cfzerowire",
+      "name": "Cloudflare Zero Wire",
+      "url": "https://radar.cloudflare.com/zero-wire/feed",
+      "category": "Security"
+    },
+    {
       "key": "daemon",
       "name": "Daemonic Dispatches",
       "url": "http://www.daemonology.net/blog/index.rss",
