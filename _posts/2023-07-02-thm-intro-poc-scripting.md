@@ -74,7 +74,7 @@ class Metasploit3 < Msf::Exploit::Remote
 					['OSVDB', '85248'],
 					['BID', '55446'],
 					['CVE', '2012-2982'],
-					['URL', 'http://www.americaninfosec.com/research/dossiers/AISG-12-001.pdf'],
+					# AISG-12-001 (original americaninfosec.com URL no longer available)
 					['URL', 'https://github.com/webmin/webmin/commit/1f1411fe7404ec3ac03e803cfa7e01515e71a213']
 				],
 			'Privileged'     => true,
