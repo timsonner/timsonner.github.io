@@ -140,7 +140,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     switch(command) {
       case 'help':
-        addToOutput('Available commands: help, clear, date, whois, dns, osint, subdomains, headers, mac, cve, news, subnet');
+        addToOutput('Available commands: help, clear, date, whois, dns, osint, ports, asn, reverseip, certs, subdomains, headers, mac, cve, news, subnet');
         break;
       case 'news':
         handleNews(args);
@@ -162,6 +162,18 @@ document.addEventListener('DOMContentLoaded', function() {
         break;
       case 'osint':
         handleOsint(args);
+        break;
+      case 'ports':
+        handlePorts(args);
+        break;
+      case 'asn':
+        handleAsn(args);
+        break;
+      case 'reverseip':
+        handleReverseIp(args);
+        break;
+      case 'certs':
+        handleCerts(args);
         break;
       case 'subdomains':
         handleSubdomains(args);
@@ -192,6 +204,170 @@ document.addEventListener('DOMContentLoaded', function() {
       div.textContent = text;
     }
     terminalOutput.appendChild(div);
+  }
+
+  function isEditableFocusTarget(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return !!el.isContentEditable;
+  }
+
+  function scrollToTerminalAndFocus() {
+    const terminalEl = document.getElementById('terminal');
+    if (terminalEl) {
+      terminalEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if (terminalInput) {
+      terminalInput.focus({ preventScroll: true });
+    }
+  }
+
+  async function resolveTargetToIp(target, logResolution) {
+    const isIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(target);
+    const isIpv6 = target.includes(':');
+    if (isIpv4 || isIpv6) {
+      return target;
+    }
+    if (logResolution) {
+      addToOutput(`Resolving domain ${target}...`);
+    }
+    let dnsResp = await fetch(`https://dns.google/resolve?name=${target}&type=A`);
+    let dnsData = await dnsResp.json();
+    if (dnsData.Answer) {
+      const aRecord = dnsData.Answer.find(r => r.type === 1);
+      if (aRecord) {
+        if (logResolution) addToOutput(`Resolved to IPv4: ${aRecord.data}`);
+        return aRecord.data;
+      }
+    }
+    dnsResp = await fetch(`https://dns.google/resolve?name=${target}&type=AAAA`);
+    dnsData = await dnsResp.json();
+    if (dnsData.Answer) {
+      const aaaaRecord = dnsData.Answer.find(r => r.type === 28);
+      if (aaaaRecord) {
+        if (logResolution) addToOutput(`Resolved to IPv6: ${aaaaRecord.data}`);
+        return aaaaRecord.data;
+      }
+    }
+    throw new Error('Could not resolve domain (No A or AAAA records found)');
+  }
+
+  function subdomainsFromCrtEntries(data) {
+    const subdomains = new Set();
+    data.forEach(entry => {
+      const nameValue = entry.name_value;
+      const names = nameValue.split('\n');
+      names.forEach(name => {
+        if (!name.includes('*')) {
+          subdomains.add(name.toLowerCase());
+        }
+      });
+    });
+    return Array.from(subdomains).sort();
+  }
+
+  function subdomainsFromCertSpotterIssuances(issuances) {
+    const names = new Set();
+    issuances.forEach(item => {
+      (item.dns_names || []).forEach(n => {
+        if (n && !n.includes('*')) {
+          names.add(n.toLowerCase());
+        }
+      });
+    });
+    return Array.from(names).sort();
+  }
+
+  async function fetchInternetDb(ip) {
+    const response = await fetch(`https://internetdb.shodan.io/${ip}`);
+    if (response.status === 404) {
+      return null;
+    }
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.json();
+  }
+
+  function printInternetDb(data, sectionLabel) {
+    addToOutput(sectionLabel);
+    if (!data) {
+      addToOutput('  No information available.');
+      return;
+    }
+    if (data.ports && data.ports.length) {
+      addToOutput(`  Open Ports: ${data.ports.slice().sort((a, b) => a - b).join(', ')}`);
+    } else {
+      addToOutput('  Open Ports: none listed');
+    }
+    if (data.hostnames && data.hostnames.length) {
+      addToOutput(`  Hostnames: ${data.hostnames.join(', ')}`);
+    }
+    if (data.tags && data.tags.length) {
+      addToOutput(`  Tags: ${data.tags.join(', ')}`);
+    }
+    if (data.vulns && data.vulns.length) {
+      addToOutput(`  CVEs: ${data.vulns.join(', ')}`);
+    }
+    if (data.cpes && data.cpes.length) {
+      const shown = data.cpes.slice(0, 15);
+      const suffix = data.cpes.length > 15 ? ` (+${data.cpes.length - 15} more)` : '';
+      addToOutput(`  CPEs: ${shown.join(', ')}${suffix}`);
+    }
+  }
+
+  async function printGeoNetworkInfo(ip) {
+    const continentNames = { AF: 'Africa', AN: 'Antarctica', AS: 'Asia', EU: 'Europe', NA: 'North America', OC: 'Oceania', SA: 'South America' };
+    let printed = false;
+
+    try {
+      const geoResponse = await fetch(`https://ipapi.co/${ip}/json/`);
+      const geoData = await geoResponse.json();
+      if (geoResponse.ok && !geoData.error) {
+        const flag = geoData.country
+          ? geoData.country.toUpperCase().split('').map(c => String.fromCodePoint(0x1F1E6 - 65 + c.charCodeAt(0))).join('')
+          : '';
+        const continent = continentNames[geoData.continent_code] || geoData.continent_code || 'N/A';
+        addToOutput('[Network Info]');
+        addToOutput(`  IP Type: ${ip.includes(':') ? 'IPv6' : 'IPv4'}`);
+        addToOutput(`  Location: ${geoData.city || 'N/A'}, ${geoData.region || 'N/A'}, ${geoData.country_name || 'N/A'} ${flag}`);
+        addToOutput(`  Continent: ${continent} (${geoData.continent_code || 'N/A'})`);
+        addToOutput(`  Coordinates: ${geoData.latitude}, ${geoData.longitude}`);
+        if (geoData.postal) addToOutput(`  Postal Code: ${geoData.postal}`);
+        if (geoData.country_calling_code) addToOutput(`  Calling Code: ${geoData.country_calling_code}`);
+        if (geoData.asn) addToOutput(`  ASN: ${geoData.asn}`);
+        if (geoData.org) addToOutput(`  Org: ${geoData.org}`);
+        if (geoData.timezone) addToOutput(`  Timezone: ${geoData.timezone} (UTC${geoData.utc_offset || ''})`);
+        printed = true;
+      }
+    } catch (e) {
+      // try fallback
+    }
+
+    if (!printed) {
+      try {
+        const resp = await fetch(`https://ipwho.is/${ip}`);
+        const data = await resp.json();
+        if (resp.ok && data.success !== false) {
+          const flag = data.country_code
+            ? data.country_code.toUpperCase().split('').map(c => String.fromCodePoint(0x1F1E6 - 65 + c.charCodeAt(0))).join('')
+            : '';
+          addToOutput('[Network Info]');
+          addToOutput(`  IP Type: ${ip.includes(':') ? 'IPv6' : 'IPv4'}`);
+          addToOutput(`  Location: ${data.city || 'N/A'}, ${data.region || 'N/A'}, ${data.country || 'N/A'} ${flag}`);
+          if (data.latitude != null) addToOutput(`  Coordinates: ${data.latitude}, ${data.longitude}`);
+          if (data.asn) addToOutput(`  ASN: AS${data.asn}`);
+          if (data.org || data.isp) addToOutput(`  Org: ${data.org || data.isp}`);
+          if (data.timezone && data.timezone.id) addToOutput(`  Timezone: ${data.timezone.id}`);
+          printed = true;
+        } else {
+          addToOutput(`[Network Info] Failed: ${data.message || 'Unknown error'}`, 'command-error');
+        }
+      } catch (e) {
+        addToOutput(`[Network Info] Error: ${e.message}`, 'command-error');
+      }
+    }
   }
 
   async function handleWhois(args) {
@@ -299,83 +475,25 @@ document.addEventListener('DOMContentLoaded', function() {
       return;
     }
 
-    let ip = args[0];
-    
-    // Check if input is a domain (not an IP)
-    const isIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(ip);
-    const isIpv6 = ip.includes(':');
-    
-    if (!isIpv4 && !isIpv6) {
-        addToOutput(`Resolving domain ${ip}...`);
-        try {
-            // Try IPv4 first
-            let dnsResp = await fetch(`https://dns.google/resolve?name=${ip}&type=A`);
-            let dnsData = await dnsResp.json();
-            let resolved = false;
-
-            if (dnsData.Answer) {
-                const aRecord = dnsData.Answer.find(r => r.type === 1);
-                if (aRecord) {
-                    ip = aRecord.data;
-                    addToOutput(`Resolved to IPv4: ${ip}`);
-                    resolved = true;
-                }
-            }
-
-            // If no IPv4, try IPv6
-            if (!resolved) {
-                dnsResp = await fetch(`https://dns.google/resolve?name=${ip}&type=AAAA`);
-                dnsData = await dnsResp.json();
-                if (dnsData.Answer) {
-                    const aaaaRecord = dnsData.Answer.find(r => r.type === 28);
-                    if (aaaaRecord) {
-                        ip = aaaaRecord.data;
-                        addToOutput(`Resolved to IPv6: ${ip}`);
-                        resolved = true;
-                    }
-                }
-            }
-
-            if (!resolved) {
-                throw new Error('Could not resolve domain (No A or AAAA records found)');
-            }
-
-        } catch (e) {
-            addToOutput(`DNS Error: ${e.message}`, 'command-error');
-            return;
-        }
+    const target = args[0];
+    let ip;
+    try {
+      ip = await resolveTargetToIp(target, true);
+    } catch (e) {
+      addToOutput(`DNS Error: ${e.message}`, 'command-error');
+      return;
     }
 
     addToOutput(`Gathering intelligence for ${ip}...`);
     addToOutput('----------------------------------------');
 
-    // 1. Geo/Network Info (ipapi.co)
+    await printGeoNetworkInfo(ip);
+
     try {
-      const geoResponse = await fetch(`https://ipapi.co/${ip}/json/`);
-      const geoData = await geoResponse.json();
-
-      if (!geoData.error) {
-        const flag = geoData.country
-          ? geoData.country.toUpperCase().split('').map(c => String.fromCodePoint(0x1F1E6 - 65 + c.charCodeAt(0))).join('')
-          : '';
-        const continentNames = { AF:'Africa', AN:'Antarctica', AS:'Asia', EU:'Europe', NA:'North America', OC:'Oceania', SA:'South America' };
-        const continent = continentNames[geoData.continent_code] || geoData.continent_code || 'N/A';
-
-        addToOutput(`[Network Info]`);
-        addToOutput(`  IP Type: ${ip.includes(':') ? 'IPv6' : 'IPv4'}`);
-        addToOutput(`  Location: ${geoData.city || 'N/A'}, ${geoData.region || 'N/A'}, ${geoData.country_name || 'N/A'} ${flag}`);
-        addToOutput(`  Continent: ${continent} (${geoData.continent_code || 'N/A'})`);
-        addToOutput(`  Coordinates: ${geoData.latitude}, ${geoData.longitude}`);
-        if (geoData.postal) addToOutput(`  Postal Code: ${geoData.postal}`);
-        if (geoData.country_calling_code) addToOutput(`  Calling Code: ${geoData.country_calling_code}`);
-        if (geoData.asn) addToOutput(`  ASN: ${geoData.asn}`);
-        if (geoData.org) addToOutput(`  Org: ${geoData.org}`);
-        if (geoData.timezone) addToOutput(`  Timezone: ${geoData.timezone} (UTC${geoData.utc_offset || ''})`);
-      } else {
-        addToOutput(`[Network Info] Failed: ${geoData.reason || geoData.message || 'Unknown error'}`, 'command-error');
-      }
+      const idb = await fetchInternetDb(ip);
+      printInternetDb(idb, '[Shodan InternetDB]');
     } catch (e) {
-      addToOutput(`[Network Info] Error: ${e.message}`, 'command-error');
+      addToOutput(`[Shodan InternetDB] Error: ${e.message}`, 'command-error');
     }
 
     // 2. Tor Node Check (Onionoo)
@@ -426,11 +544,10 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     addToOutput('----------------------------------------');
-    addToOutput('Data provided by ipapi.co, onionoo.torproject.org, and stopforumspam.org');
+    addToOutput('Data provided by ipapi.co, ipwho.is, internetdb.shodan.io, onionoo.torproject.org, and stopforumspam.org');
     addToOutput('----------------------------------------');
     addToOutput(`[External Links]`);
     
-    const target = args[0];
     const targetIsIpv4 = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(target);
     const targetIsIpv6 = target.includes(':');
     const targetIsIp = targetIsIpv4 || targetIsIpv6;
@@ -476,61 +593,243 @@ document.addEventListener('DOMContentLoaded', function() {
     terminalWindow.scrollTop = terminalWindow.scrollHeight;
   }
 
+  async function fetchSubdomainsCertSpotter(domain) {
+    const response = await fetch(
+      `https://api.certspotter.com/v1/issuances?domain=${encodeURIComponent(domain)}&include_subdomains=true&expand=dns_names`
+    );
+    if (!response.ok) {
+      throw new Error(`Cert Spotter HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    return subdomainsFromCertSpotterIssuances(Array.isArray(data) ? data : []);
+  }
+
+  function printSubdomainList(sortedSubdomains, sourceLabel) {
+    if (sortedSubdomains.length === 0) {
+      addToOutput('No subdomains found.');
+      return;
+    }
+    addToOutput(`Found ${sortedSubdomains.length} unique subdomains:`);
+    addToOutput('----------------------------------------');
+    if (sortedSubdomains.length > 1000) {
+      addToOutput(`(Warning: Rendering ${sortedSubdomains.length} items. This may freeze your browser briefly.)`);
+    }
+    sortedSubdomains.forEach(sub => addToOutput(sub));
+    addToOutput('----------------------------------------');
+    addToOutput(sourceLabel);
+  }
+
   async function handleSubdomains(args) {
     if (args.length === 0) {
       addToOutput('Usage: subdomains <domain>');
       return;
     }
-    
+
     const domain = args[0];
     addToOutput(`Searching for subdomains of ${domain} via crt.sh...`);
-    
+
     try {
-      // Encode the query to ensure special characters like % are handled correctly
       const query = `%.${domain}`;
       const response = await fetch(`https://crt.sh/?q=${encodeURIComponent(query)}&output=json`);
-      
       if (!response.ok) {
+        if (response.status >= 500) {
+          addToOutput(`crt.sh error (${response.status}); trying Cert Spotter...`, 'command-error');
+          const fallback = await fetchSubdomainsCertSpotter(domain);
+          printSubdomainList(fallback, 'Data provided by Cert Spotter (crt.sh fallback)');
+          terminalWindow.scrollTop = terminalWindow.scrollHeight;
+          return;
+        }
         addToOutput(`Error fetching subdomains: ${response.status} ${response.statusText}`, 'command-error');
         return;
       }
-      
+
       const data = await response.json();
-      
       if (!data || data.length === 0) {
         addToOutput(`No subdomains found for ${domain}.`);
         return;
       }
-      
-      // Extract and deduplicate subdomains
-      const subdomains = new Set();
-      data.forEach(entry => {
-        const nameValue = entry.name_value;
-        const names = nameValue.split('\n');
-        names.forEach(name => {
-            if (!name.includes('*')) { // Filter out wildcards
-                subdomains.add(name.toLowerCase());
-            }
-        });
-      });
-      
-      const sortedSubdomains = Array.from(subdomains).sort();
-      
-      addToOutput(`Found ${sortedSubdomains.length} unique subdomains:`);
-      addToOutput('----------------------------------------');
-      
-      if (sortedSubdomains.length > 1000) {
-          addToOutput(`(Warning: Rendering ${sortedSubdomains.length} items. This may freeze your browser briefly.)`);
-      }
-      
-      sortedSubdomains.forEach(sub => addToOutput(sub));
-      
-      addToOutput('----------------------------------------');
-      addToOutput('Data provided by crt.sh (Certificate Transparency)');
-      
+
+      printSubdomainList(subdomainsFromCrtEntries(data), 'Data provided by crt.sh (Certificate Transparency)');
     } catch (error) {
-      addToOutput(`Network error: ${error.message}`, 'command-error');
-      addToOutput(`(This might be caused by AdBlockers, Privacy Extensions, or crt.sh being down)`, 'command-error');
+      addToOutput(`crt.sh failed: ${error.message}`, 'command-error');
+      try {
+        addToOutput('Trying Cert Spotter...');
+        const fallback = await fetchSubdomainsCertSpotter(domain);
+        printSubdomainList(fallback, 'Data provided by Cert Spotter (crt.sh fallback)');
+      } catch (fallbackError) {
+        addToOutput(`Fallback failed: ${fallbackError.message}`, 'command-error');
+      }
+    }
+    terminalWindow.scrollTop = terminalWindow.scrollHeight;
+  }
+
+  async function handlePorts(args) {
+    if (args.length === 0) {
+      addToOutput('Usage: ports <ip_address>');
+      return;
+    }
+
+    let ip;
+    try {
+      ip = await resolveTargetToIp(args[0], false);
+    } catch (e) {
+      addToOutput(`Invalid target: ${e.message}`, 'command-error');
+      return;
+    }
+
+    addToOutput(`Querying Shodan InternetDB for ${ip}...`);
+    addToOutput('----------------------------------------');
+    try {
+      const data = await fetchInternetDb(ip);
+      printInternetDb(data, '[Shodan InternetDB]');
+      addToOutput('----------------------------------------');
+      addToOutput('Data provided by internetdb.shodan.io');
+    } catch (e) {
+      addToOutput(`Error: ${e.message}`, 'command-error');
+    }
+    terminalWindow.scrollTop = terminalWindow.scrollHeight;
+  }
+
+  async function handleAsn(args) {
+    if (args.length === 0) {
+      addToOutput('Usage: asn <ip_address|AS<number>>');
+      return;
+    }
+
+    const raw = args[0].trim();
+    const asnMatch = /^AS?(\d+)$/i.exec(raw);
+    addToOutput('----------------------------------------');
+
+    try {
+      if (asnMatch) {
+        const asn = asnMatch[1];
+        addToOutput(`RIPEstat AS overview for AS${asn}...`);
+        const response = await fetch(`https://stat.ripe.net/data/as-overview/data.json?resource=AS${asn}`);
+        const body = await response.json();
+        if (!response.ok || body.status !== 'ok') {
+          addToOutput(`Error: ${body.status_message || response.status}`, 'command-error');
+          return;
+        }
+        const data = body.data || {};
+        addToOutput(`  ASN: AS${asn}`);
+        if (data.holder) addToOutput(`  Holder: ${data.holder}`);
+        if (data.block && data.block.resource) addToOutput(`  Block: ${data.block.resource}`);
+        if (data.announced) addToOutput(`  Announced: ${data.announced}`);
+      } else {
+        let ip;
+        try {
+          ip = await resolveTargetToIp(raw, false);
+        } catch (e) {
+          addToOutput(`Invalid target: ${e.message}`, 'command-error');
+          return;
+        }
+        addToOutput(`RIPEstat network info for ${ip}...`);
+        const response = await fetch(`https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`);
+        const body = await response.json();
+        if (!response.ok || body.status !== 'ok') {
+          addToOutput(`Error: ${body.status_message || response.status}`, 'command-error');
+          return;
+        }
+        const data = body.data || {};
+        if (data.asns && data.asns.length) {
+          addToOutput(`  ASNs: ${data.asns.join(', ')}`);
+        }
+        if (data.prefixes && data.prefixes.length) {
+          addToOutput('  Prefixes:');
+          data.prefixes.forEach(p => {
+            addToOutput(`    - ${p.prefix}${p.ip ? ` (${p.ip})` : ''}`);
+          });
+        }
+        if ((!data.asns || !data.asns.length) && (!data.prefixes || !data.prefixes.length)) {
+          addToOutput('  No prefix or ASN data returned.');
+        }
+      }
+      addToOutput('----------------------------------------');
+      addToOutput('Data provided by stat.ripe.net');
+    } catch (e) {
+      addToOutput(`Network error: ${e.message}`, 'command-error');
+    }
+    terminalWindow.scrollTop = terminalWindow.scrollHeight;
+  }
+
+  async function handleReverseIp(args) {
+    if (args.length === 0) {
+      addToOutput('Usage: reverseip <ip_address>');
+      return;
+    }
+
+    let ip;
+    try {
+      ip = await resolveTargetToIp(args[0], false);
+    } catch (e) {
+      addToOutput(`Invalid target: ${e.message}`, 'command-error');
+      return;
+    }
+
+    addToOutput(`Reverse IP lookup for ${ip}...`);
+    try {
+      const response = await fetch(`https://api.hackertarget.com/reverseiplookup/?q=${encodeURIComponent(ip)}`);
+      const text = await response.text();
+      const trimmed = text.trim();
+      if (!response.ok) {
+        addToOutput(`Error: HTTP ${response.status}`, 'command-error');
+        return;
+      }
+      if (/limit|exceeded|error/i.test(trimmed) && trimmed.length < 200) {
+        addToOutput(trimmed, 'command-error');
+        addToOutput('(HackerTarget free tier rate limits apply.)');
+        return;
+      }
+      const hosts = trimmed.split('\n').map(l => l.trim()).filter(Boolean);
+      addToOutput('----------------------------------------');
+      if (hosts.length === 0 || (hosts.length === 1 && hosts[0].toLowerCase() === 'no dns a records')) {
+        addToOutput('No hostnames found.');
+      } else {
+        addToOutput(`Found ${hosts.length} hostname(s):`);
+        hosts.forEach(h => addToOutput(h));
+      }
+      addToOutput('----------------------------------------');
+      addToOutput('Data provided by hackertarget.com');
+    } catch (e) {
+      addToOutput(`Network error: ${e.message}`, 'command-error');
+    }
+    terminalWindow.scrollTop = terminalWindow.scrollHeight;
+  }
+
+  async function handleCerts(args) {
+    if (args.length === 0) {
+      addToOutput('Usage: certs <domain>');
+      return;
+    }
+
+    const domain = args[0].replace(/^https?:\/\//, '').split('/')[0];
+    addToOutput(`Querying Cert Spotter for ${domain}...`);
+    try {
+      const response = await fetch(
+        `https://api.certspotter.com/v1/issuances?domain=${encodeURIComponent(domain)}&include_subdomains=true&expand=dns_names`
+      );
+      if (!response.ok) {
+        addToOutput(`Error: HTTP ${response.status}`, 'command-error');
+        return;
+      }
+      const issuances = await response.json();
+      if (!Array.isArray(issuances) || issuances.length === 0) {
+        addToOutput('No issuances found.');
+        return;
+      }
+      const names = subdomainsFromCertSpotterIssuances(issuances);
+      addToOutput(`Issuances: ${issuances.length}`);
+      addToOutput(`Unique DNS names: ${names.length}`);
+      addToOutput('----------------------------------------');
+      const show = names.slice(0, 500);
+      if (names.length > 500) {
+        addToOutput(`(Showing first ${show.length} names.)`);
+      }
+      show.forEach(n => addToOutput(n));
+      addToOutput('----------------------------------------');
+      addToOutput('Data provided by api.certspotter.com');
+    } catch (e) {
+      addToOutput(`Network error: ${e.message}`, 'command-error');
     }
     terminalWindow.scrollTop = terminalWindow.scrollHeight;
   }
@@ -683,8 +982,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Search NIST NVD
     try {
-      // NVD allows up to 2000 results per page
-      const response = await fetch(`https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(query)}&resultsPerPage=2000`);
+      const response = await fetch(`https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(query)}&resultsPerPage=20`);
 
       if (!response.ok) {
         addToOutput(`Error fetching data: ${response.status} ${response.statusText}`, 'command-error');
@@ -1123,4 +1421,20 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     });
   }
+
+  if (document.querySelector('.home') && terminalInput && window.matchMedia('(pointer: fine)').matches) {
+    terminalInput.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (isEditableFocusTarget(document.activeElement)) {
+      return;
+    }
+    const slashFocus = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey;
+    const ctrlBacktick = e.ctrlKey && e.key === '`';
+    if (slashFocus || ctrlBacktick) {
+      e.preventDefault();
+      scrollToTerminalAndFocus();
+    }
+  });
 });
